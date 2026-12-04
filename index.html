@@ -1017,9 +1017,12 @@ function webDb(sb, coupleId) {
     const d = data ? data.data : null; cache.set(path, d); return d;
   };
   const ecrire = async (path, data) => {
+    const nouveau = cache.get(path) == null;
     cache.set(path, structuredClone(data)); signaler(path);
     const { error } = await sb.from("docs").upsert({ couple_id: coupleId, path, coll: parent(path), data, updated_at: new Date().toISOString() });
     if (error) { throw erreur(error); }
+    // prévenir l'autre (notification) quand on crée un message, une lettre ou une soirée
+    if (nouveau && ["messages", "letters", "soirees"].includes(parent(path))) sb.functions.invoke("notifier", { body: { path } }).catch(() => {});
   };
 
   const docRef = path => ({
