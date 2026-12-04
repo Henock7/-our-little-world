@@ -19,7 +19,8 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const auth = req.headers.get("Authorization") ?? "";
-    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+    const cle = req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, cle, { global: { headers: { Authorization: auth } } });
     const { data: { user } } = await sb.auth.getUser(auth.replace(/^Bearer /, ""));
     if (!user) return rep({ erreur: "non connecté" }, 401);
     const { path } = await req.json();
