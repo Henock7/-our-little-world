@@ -1022,7 +1022,7 @@ function webDb(sb, coupleId) {
     const { error } = await sb.from("docs").upsert({ couple_id: coupleId, path, coll: parent(path), data, updated_at: new Date().toISOString() });
     if (error) { throw erreur(error); }
     // prévenir l'autre (notification) quand on crée un message, une lettre ou une soirée
-    if (nouveau && ["messages", "letters", "soirees"].includes(parent(path))) sb.functions.invoke("notifier", { body: { path } }).catch(() => {});
+    if (nouveau && ["messages", "letters", "soirees"].includes(parent(path))) { try { sb.functions?.invoke("notifier", { body: { path } })?.catch?.(() => {}); } catch {} }
   };
 
   const docRef = path => ({
