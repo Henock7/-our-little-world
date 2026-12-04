@@ -8,7 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Our Little World">
-<script>window.OLW_CONFIG = {"url": "https://pfmtepyfzshxcljsqrdq.supabase.co", "cle": "sb_publishable_kfl-Q0jr0kGZAcbQGm4iew_XX-77DXW"};</script>
+<script>window.OLW_CONFIG = {"url": "https://pfmtepyfzshxcljsqrdq.supabase.co", "cle": "sb_publishable_kfl-Q0jr0kGZAcbQGm4iew_XX-77DXW", "vapid": "BN6uR52zfCOfF0z8R-hYPxAiivdis_iJeyAgYpOo7_5WUg3DTbe0hbtSlwTXUGE2H69JhdR7skpxIn5SOa00ozA"};</script>
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -873,6 +873,9 @@ async function brancherWeb() {
   D.deconnecter = async () => { await sb.auth.signOut(); location.href = location.origin + location.pathname; };
   if (codeLien) history.replaceState(null, "", location.pathname);
 
+  // notifications (si l'appareil les permet)
+  D.notifs = webNotifs(sb, c.id, session.user.id, cfg.vapid);
+
   // 3) données, salon, fichiers
   D.moi = user.id; D.reel = true; D.web = true;
   D.db = webDb(sb, c.id);
@@ -1150,6 +1153,46 @@ function webSalon(sb, coupleId, monId) {
     });
     setTimeout(() => { if (!fini) { fini = true; resolve(null); } }, 12000);
   });
+}
+
+/* ---------- notifications push ---------- */
+function webNotifs(sb, coupleId, monId, vapid) {
+  const supporte = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!vapid;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const installe = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  let reg = null;
+  const pret = supporte ? navigator.serviceWorker.register("sw.js").then(r => (reg = r)).catch(e => { console.warn(e); return null; }) : Promise.resolve(null);
+  const cle = b64 => { const p = "=".repeat((4 - (b64.length % 4)) % 4); const s = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+  const enregistrer = async sub => {
+    const j = sub.toJSON();
+    const { error } = await sb.from("push_subs").upsert({ endpoint: j.endpoint, user_id: monId, couple_id: coupleId, sub: j });
+    if (error) throw error;
+  };
+  const api = {
+    // "installer" (iPhone : ajouter d'abord à l'écran d'accueil), "non" (pas possible ici), "refuse", "actif", "inactif"
+    async etat() {
+      if (ios && !installe) return "installer";
+      if (!supporte) return "non";
+      if (Notification.permission === "denied") return "refuse";
+      const r = await pret; if (!r) return "non";
+      const sub = await r.pushManager.getSubscription();
+      return sub && Notification.permission === "granted" ? "actif" : "inactif";
+    },
+    async activer() {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Notifications refusées. Tu peux les autoriser dans les Réglages du téléphone.");
+      const r = await pret; if (!r) throw new Error("Notifications indisponibles sur cet appareil.");
+      const sub = (await r.pushManager.getSubscription()) || (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle(vapid) }));
+      await enregistrer(sub);
+    },
+    async desactiver() {
+      const r = await pret; const sub = await r?.pushManager.getSubscription();
+      if (sub) { await sb.from("push_subs").delete().eq("endpoint", sub.endpoint); await sub.unsubscribe(); }
+    },
+  };
+  // garder l'abonnement à jour (il peut changer sans prévenir)
+  pret.then(async r => { try { const sub = await r?.pushManager.getSubscription(); if (sub && Notification.permission === "granted") await enregistrer(sub); } catch {} });
+  return api;
 }
 
 /* ===================== MAISON : décor, murs, sols, meubles ===================== */
@@ -1636,6 +1679,7 @@ function majNav() {
     on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   });
   const n = nonLus(), p = nav.querySelector(".pastille");
+  try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch {}
   if (p) { p.hidden = !n; p.textContent = n > 99 ? "99+" : n; }
   placeIndicateur(change);
   return true;
@@ -1816,6 +1860,12 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .acc-sec .acc-lien{font-size:13.5px;font-weight:600;color:var(--grenat);padding:6px 2px}
 .acc-sec small{font-size:12.5px;color:var(--taupe)}
 
+.acc-notif{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:14px 14px 14px 12px;border-radius:22px;background:linear-gradient(120deg,#DCE7F0,#F2EEE8);box-shadow:var(--liseré),var(--ombre-1)}
+.acc-notif .ico{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--brume-f)}
+.acc-notif .ico svg{width:20px;height:20px}
+.acc-notif>div{flex:1;min-width:0}
+.acc-notif b{display:block;font-size:14.5px;line-height:1.25}
+.acc-notif small{display:block;font-size:12.5px;color:var(--taupe);margin-top:2px;line-height:1.35}
 .acc-invite{position:relative;padding:18px 18px 16px;border-radius:24px;background:var(--blanc);box-shadow:var(--liseré),var(--ombre-1);margin-bottom:12px}
 .acc-invite::before{content:"";position:absolute;inset:6px;border-radius:19px;border:1.5px dashed rgb(166 77 102/.25);pointer-events:none}
 .acc-invite b{font-family:var(--display);font-weight:400;font-size:22px;display:block;margin-bottom:6px}
@@ -1966,6 +2016,7 @@ ${o ? "" : D.web ? `<div class="acc-invite"><b>Invite ton amour</b><p class="mut
 ${defi ? `<div class="acc-ticket"><div class="talon">${ICO.etoile}</div><div class="corps"><span class="cat">DÉFI DU JOUR</span><p>${esc(defi.texte)}</p>
   <div class="pied"><span class="qui">${membres().filter(id => defi.faits?.[id]).map(id => ava(id, "", false)).join("") || "Pas encore relevé"}</span>
   ${moiFait ? `<span class="fait">${ICO.vu1} Relevé</span>` : `<button class="btn petit" id="acc-defi">${ICO.vu1} C'est fait</button>`}</div></div></div>` : ""}
+<div id="acc-notifs"></div>
 ${typeof comp_carte === "function" ? comp_carte() : ""}
 <button class="acc-bulle" data-aller="messages" aria-label="Ouvrir les messages">
   ${dernier ? ava(dernier.from, "", false) : (o ? ava(o, "", false) : ava(moi(), "", false))}
@@ -2003,6 +2054,14 @@ ${dates.map((d, i) => { const j = parseJour(d.date), c = COUL_TYPE[d.type] || CO
 ${D.reel ? "" : `<p class="mode"><b>Mode aperçu</b> : rien n'est gardé après la fermeture de la page.</p>`}
 </div>`;
     if (t) compteAnime($("#acc-jours", v), t.jours, "jours");
+    if (D.notifs) D.notifs.etat().then(e => {
+      const box = $("#acc-notifs", v); if (!box || (e !== "inactif" && e !== "installer")) return;
+      box.innerHTML = e === "installer"
+        ? `<div class="acc-notif"><span class="ico">${ICO.bulle}</span><div><b>Recevoir les notifications</b><small>Ajoute d'abord l'appli à l'écran d'accueil (Safari → Partager → Sur l'écran d'accueil), puis ouvre-la depuis l'icône.</small></div></div>`
+        : `<div class="acc-notif"><span class="ico">${ICO.bulle}</span><div><b>Être prévenu·e quand ${esc(autreId() ? nom(autreId()) : "ton amour")} écrit</b><small>Messages, lettres et soirées.</small></div><button class="btn petit" id="acc-notif-go">Activer</button></div>`;
+      const go = $("#acc-notif-go", v);
+      if (go) go.onclick = async () => { go.classList.add("charge"); try { await D.notifs.activer(); box.innerHTML = ""; toast("Notifications activées"); } catch (err) { toast(err.message || "Impossible d'activer les notifications."); } finally { go.classList.remove("charge"); } };
+    });
     const inv = $("#acc-inviter", v);
     if (inv) inv.onclick = async () => {
       const texte = `Rejoins-moi sur Our Little World 💛 Notre code : ${D.coupleCode}`;
@@ -2043,6 +2102,7 @@ ${membres().length < 2 ? `<div class="profil"><span class="ava xl" style="--c:va
 <div class="reglages" style="margin-top:24px">
   <div>${ICO.cadenas}<span>Données</span><span class="val">${D.web ? "Espace privé du couple" : D.reel ? "Base partagée privée" : "Aperçu local"}</span></div>
   <div>${ICO.partage}<span>Présence en direct</span><span class="val">${D.room ? "Active" : "Indisponible"}</span></div>
+  ${D.notifs ? `<div>${ICO.bulle}<span>Notifications</span><span class="val" id="pr-notif">…</span></div>` : ""}
   <div>${ICO.photo}<span>Envoi de photos et vocaux</span><span class="val">${D.assets || !D.reel ? "Actif" : "Indisponible"}</span></div>
 </div>
 ${D.web ? `<div class="feuille" style="padding:16px;margin-top:16px"><span class="etiq" style="margin-top:0">Code de votre couple</span><div class="code-couple"><b>${esc(D.coupleCode || "")}</b></div>
@@ -2061,6 +2121,14 @@ ${D.web ? `<div class="feuille" style="padding:16px;margin-top:16px"><span class
       try { toast("Envoi de la photo…"); const r = await envoyerFichier(f); await D.db.doc("couple/main").update({ avatars: { [moi()]: r.url } }); toast("Photo mise à jour"); } catch (err) { toast(err?.message || "Envoi impossible."); }
     };
     const so = $("#pr-sortir", v); if (so) so.onclick = () => D.deconnecter?.();
+    if (D.notifs) D.notifs.etat().then(e => {
+      const el = $("#pr-notif", v); if (!el) return;
+      const libelle = { actif: "Activées", inactif: "Activer", refuse: "Refusées (Réglages du téléphone)", installer: "Ajoute l'appli à l'écran d'accueil", non: "Pas disponibles ici" }[e];
+      if (e === "inactif" || e === "actif") {
+        el.innerHTML = `<button class="btn ${e === "actif" ? "doux" : ""} petit" id="pr-notif-b">${e === "actif" ? "Désactiver" : "Activer"}</button>`;
+        $("#pr-notif-b", v).onclick = async ev => { const b = ev.currentTarget; b.classList.add("charge"); try { e === "actif" ? await D.notifs.desactiver() : await D.notifs.activer(); toast(e === "actif" ? "Notifications désactivées" : "Notifications activées"); } catch (err) { toast(err.message || "Ça n'a pas marché."); } this.rendre(v); };
+      } else el.textContent = libelle;
+    });
     $("#f-couple", v).onsubmit = async e => {
       e.preventDefault();
       try { await D.db.doc("couple/main").update({ depuis: $("#pr-depuis", v).value || c.depuis || "", phrase: $("#pr-phrase", v).value.trim().slice(0, 90) }); toast("Enregistré"); } catch { toast("Ça n'a pas marché, réessaie."); }
