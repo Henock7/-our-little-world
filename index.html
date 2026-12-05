@@ -1188,6 +1188,11 @@ function webNotifs(sb, coupleId, monId, vapid) {
       const sub = (await r.pushManager.getSubscription()) || (await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle(vapid) }));
       await enregistrer(sub);
     },
+    async tester() {
+      const { data, error } = await sb.functions.invoke("notifier", { body: { test: true } });
+      if (error) { let m = error.message; try { const j = await error.context?.json(); m = j?.erreur || m; } catch {} throw new Error(m); }
+      return data;
+    },
     async desactiver() {
       const r = await pret; const sub = await r?.pushManager.getSubscription();
       if (sub) { await sb.from("push_subs").delete().eq("endpoint", sub.endpoint); await sub.unsubscribe(); }
@@ -2128,7 +2133,17 @@ ${D.web ? `<div class="feuille" style="padding:16px;margin-top:16px"><span class
       const el = $("#pr-notif", v); if (!el) return;
       const libelle = { actif: "Activées", inactif: "Activer", refuse: "Refusées (Réglages du téléphone)", installer: "Ajoute l'appli à l'écran d'accueil", non: "Pas disponibles ici" }[e];
       if (e === "inactif" || e === "actif") {
-        el.innerHTML = `<button class="btn ${e === "actif" ? "doux" : ""} petit" id="pr-notif-b">${e === "actif" ? "Désactiver" : "Activer"}</button>`;
+        el.innerHTML = `${e === "actif" ? `<button class="btn petit" id="pr-notif-t">Tester</button> ` : ""}<button class="btn ${e === "actif" ? "doux" : ""} petit" id="pr-notif-b">${e === "actif" ? "Désactiver" : "Activer"}</button>`;
+        const t = $("#pr-notif-t", v);
+        if (t) t.onclick = async () => {
+          t.classList.add("charge");
+          try {
+            const r = await D.notifs.tester();
+            if (r?.envoyes) toast(`Notification envoyée à ${r.envoyes} appareil${r.envoyes > 1 ? "s" : ""} : regarde ton écran`);
+            else toast(r?.raison || (r?.details?.[0] ? `Refusée (${r.details[0].statut}) ${r.details[0].info || ""}` : r?.erreur || "Aucune notification envoyée"));
+          } catch (err) { toast("Erreur : " + (err.message || "inconnue")); }
+          finally { t.classList.remove("charge"); }
+        };
         $("#pr-notif-b", v).onclick = async ev => { const b = ev.currentTarget; b.classList.add("charge"); try { e === "actif" ? await D.notifs.desactiver() : await D.notifs.activer(); toast(e === "actif" ? "Notifications désactivées" : "Notifications activées"); } catch (err) { toast(err.message || "Ça n'a pas marché."); } this.rendre(v); };
       } else el.textContent = libelle;
     });
